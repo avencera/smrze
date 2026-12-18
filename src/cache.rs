@@ -1,12 +1,10 @@
 mod access;
 mod audio;
-mod summary;
 mod support;
 mod sweeper;
 mod transcript;
 
 pub use audio::{AudioCacheEntry, CachedAudio, load_cached_audio, store_audio};
-pub use summary::{SummaryCacheEntry, load_cached_summary, store_summary, summary_cache_key};
 pub use sweeper::spawn_cache_sweeper;
 pub use transcript::{
     CachedPlainTranscript, CachedTranscript, PlainTranscriptCacheEntry, TranscriptCacheEntry,
@@ -16,7 +14,6 @@ pub use transcript::{
 
 pub(crate) use audio::AUDIO_CACHE_SPEC;
 pub(crate) use audio::ensure_audio_cache_entry_dir;
-pub(crate) use summary::SUMMARY_CACHE_SPEC;
 pub(crate) use transcript::TRANSCRIPT_CACHE_SPEC;
 
 #[cfg(test)]

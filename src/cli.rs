@@ -1,8 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand, ValueEnum, builder::Styles};
-
-use crate::summary_backend::SummaryBackend;
+use clap::{Parser, ValueEnum, builder::Styles};
 
 pub fn get_styles() -> Styles {
     Styles::styled()
@@ -42,46 +40,31 @@ pub fn get_styles() -> Styles {
         )
 }
 
+/// Transcribe a media file or URL locally
 #[derive(Debug, Parser)]
 #[command(
     name = "smrze",
     author,
     version,
     long_version = env!("CARGO_PKG_VERSION"),
-    about = "Create local-only transcripts and summaries from media or transcript files",
+    about = "Transcribe speech and identify speakers locally",
     arg_required_else_help = true,
     styles = get_styles()
 )]
 pub struct Cli {
     /// Suppress non-error logs and downloader progress output
-    #[arg(short, long, global = true)]
+    #[arg(short, long)]
     pub quiet: bool,
     /// Recompute artifacts instead of reading from the artifact cache
-    #[arg(long, global = true)]
+    #[arg(long)]
     pub force: bool,
-    #[command(subcommand)]
-    pub command: Command,
-}
-
-#[derive(Debug, Subcommand)]
-pub enum Command {
-    /// Generate a diarized transcript from a media file or URL
-    #[command(visible_aliases = ["t", "trans"])]
-    Transcript(TranscriptArgs),
-    /// Generate a summary from a transcript file, media file, or URL
-    #[command(visible_aliases = ["s", "sum"])]
-    Summarize(SummarizeArgs),
-}
-
-#[derive(Debug, Clone, Args)]
-pub struct TranscriptArgs {
     /// Local media file or remote URL
     pub input: String,
-    /// Directory where transcript.txt should be written instead of stdout
+    /// Write the result to this directory and print its path
     #[arg(short, long, value_name = "DIR")]
     pub output: Option<PathBuf>,
     /// Open the written transcript after it is created, requires --output
-    #[arg(long)]
+    #[arg(long, requires = "output")]
     pub open: bool,
     /// Transcription mode used by the ASR pipeline
     #[arg(short = 'm', long = "transcription-mode", value_enum)]
@@ -129,136 +112,53 @@ impl TranscriptionMode {
     }
 }
 
-#[derive(Debug, Clone, Args)]
-pub struct SummarizeArgs {
-    /// Local transcript or media file, or a remote media URL
-    pub input: String,
-    /// Directory where summary.md should be written instead of stdout
-    #[arg(short, long, value_name = "DIR")]
-    pub output: Option<PathBuf>,
-    /// Summary backend to use, defaults to Apple Foundation with Gemma fallback on refusal
-    #[arg(short = 'b', long, value_enum)]
-    pub summary_backend: Option<SummaryBackend>,
-    /// Directory containing local Gemma 4 MLX model directories when using a Gemma backend
-    #[arg(short = 'm', long, value_name = "DIR")]
-    pub summary_model_dir: Option<PathBuf>,
-    /// Open the written summary after it is created, requires --output
-    #[arg(long)]
-    pub open: bool,
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Cli, Command, TranscriptFormat, TranscriptMode, TranscriptionMode};
-    use clap::{CommandFactory, Parser};
-
+    use super::*;
     #[test]
-    fn transcript_alias_parses() {
-        let cli = Cli::parse_from(["smrze", "t", "input.wav"]);
-        assert!(matches!(cli.command, Command::Transcript(_)));
-    }
-
-    #[test]
-    fn summarize_alias_parses() {
-        let cli = Cli::parse_from(["smrze", "s", "transcript.txt"]);
-        assert!(matches!(cli.command, Command::Summarize(_)));
-    }
-
-    #[test]
-    fn extended_aliases_parse() {
-        let cli = Cli::parse_from(["smrze", "trans", "input.wav"]);
-        assert!(matches!(cli.command, Command::Transcript(_)));
-
-        let cli = Cli::parse_from(["smrze", "sum", "transcript.txt"]);
-        assert!(matches!(cli.command, Command::Summarize(_)));
-    }
-
-    #[test]
-    fn global_flags_parse_before_subcommand() {
-        let cli = Cli::parse_from(["smrze", "--quiet", "--force", "transcript", "input.wav"]);
-        assert!(cli.quiet);
-        assert!(cli.force);
-    }
-
-    #[test]
-    fn help_shows_visible_aliases() {
-        let help = Cli::command().render_help().to_string();
-        assert!(help.contains("transcript"));
-        assert!(help.contains("[aliases: t, trans]"));
-        assert!(help.contains("summarize"));
-        assert!(help.contains("[aliases: s, sum]"));
-    }
-
-    #[test]
-    fn transcript_mode_and_format_parse() {
+    fn parses_media_and_options() {
         let cli = Cli::parse_from([
             "smrze",
-            "transcript",
             "input.wav",
+            "-q",
+            "--force",
+            "-o",
+            "out",
+            "--open",
             "-m",
             "fast",
             "--mode",
-            "word",
+            "words",
             "--format",
             "json",
         ]);
-        let Command::Transcript(args) = cli.command else {
-            panic!("expected transcript command");
-        };
-        assert_eq!(args.transcription_mode, Some(TranscriptionMode::Fast));
-        assert_eq!(args.mode, Some(TranscriptMode::Word));
-        assert_eq!(args.format, Some(TranscriptFormat::Json));
+        assert_eq!(cli.input, "input.wav");
+        assert!(cli.quiet && cli.force && cli.open);
+        assert_eq!(cli.output, Some(PathBuf::from("out")));
+        assert_eq!(cli.transcription_mode, Some(TranscriptionMode::Fast));
+        assert_eq!(cli.mode, Some(TranscriptMode::Word));
+        assert_eq!(cli.format, Some(TranscriptFormat::Json));
+        assert_eq!(
+            Cli::parse_from(["smrze", "input.wav", "--mode", "turns"]).mode,
+            Some(TranscriptMode::Transcript)
+        );
     }
-
     #[test]
-    fn no_timestamps_parses() {
-        let cli = Cli::parse_from(["smrze", "transcript", "input.wav", "--no-timestamps"]);
-        let Command::Transcript(args) = cli.command else {
-            panic!("expected transcript command");
-        };
-        assert!(args.no_timestamps);
-    }
-
-    #[test]
-    fn no_timestamps_conflicts_with_structured_output_options() {
-        let error = Cli::try_parse_from([
-            "smrze",
-            "transcript",
-            "input.wav",
-            "--no-timestamps",
-            "--mode",
-            "word",
-        ])
-        .expect_err("--no-timestamps should conflict with --mode");
-        assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
-
-        let error = Cli::try_parse_from([
-            "smrze",
-            "transcript",
-            "input.wav",
-            "--no-timestamps",
-            "--format",
-            "json",
-        ])
-        .expect_err("--no-timestamps should conflict with --format");
-        assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
-    }
-
-    #[test]
-    fn transcript_mode_aliases_parse() {
-        let cli = Cli::parse_from(["smrze", "transcript", "input.wav", "--mode", "words"]);
-        let Command::Transcript(args) = cli.command else {
-            panic!("expected transcript command");
-        };
-        assert_eq!(args.mode, Some(TranscriptMode::Word));
-    }
-
-    #[test]
-    fn transcription_mode_short_flag_parses() {
-        let cli = Cli::parse_from(["smrze", "transcript", "input.wav", "-m", "vad"]);
-        let Command::Transcript(args) = cli.command else {
-            panic!("expected transcript command");
-        };
-        assert_eq!(args.transcription_mode, Some(TranscriptionMode::Vad));
+    fn rejects_invalid_output_options() {
+        assert!(Cli::parse_from(["smrze", "input.wav", "--no-timestamps"]).no_timestamps);
+        for options in [["--mode", "word"], ["--format", "text"]] {
+            assert!(
+                Cli::try_parse_from([
+                    "smrze",
+                    "input.wav",
+                    "--no-timestamps",
+                    options[0],
+                    options[1]
+                ])
+                .is_err()
+            );
+        }
+        assert!(Cli::try_parse_from(["smrze", "input.wav", "--open"]).is_err());
+        assert!(Cli::try_parse_from(["smrze", "transcript", "input.wav"]).is_err());
     }
 }

@@ -1,61 +1,82 @@
+use crate::{cli::TranscriptionMode, paths::AppPaths};
 use color_eyre::Result;
+#[cfg(any(
+    target_os = "macos",
+    all(
+        any(target_os = "linux", target_os = "windows"),
+        target_arch = "x86_64"
+    )
+))]
+use scriptrs::ParakeetDeployment;
 use scriptrs::{
-    LongFormTranscriptionPipeline, ModelBundle as TranscriptionModelBundle,
+    LongFormConfig, LongFormMode, LongFormTranscriptionPipeline, ModelBundle,
     ModelManager as ScriptModelManager,
 };
-use speakrs::{
-    ExecutionMode, ModelBundle as DiarizationModelBundle, ModelManager as SpeakerModelManager,
-    OwnedDiarizationPipeline,
-};
-use std::path::Path;
-use std::time::Instant;
-use tracing::debug;
+use speakrs::{ExecutionMode, ModelManager as SpeakerModelManager, OwnedDiarizationPipeline};
 
-const DIARIZATION_EXECUTION_MODE: ExecutionMode = ExecutionMode::CoreMlFast;
-
-pub fn ensure_transcription_models(scriptrs_cache_dir: &Path) -> Result<TranscriptionModelBundle> {
-    let transcription_started = Instant::now();
-    let transcription =
-        ScriptModelManager::with_cache_dir(scriptrs_cache_dir.to_path_buf())?.ensure_long_form()?;
-    debug!(
-        "Ensured transcription models in {:.2}s",
-        transcription_started.elapsed().as_secs_f64()
-    );
-    Ok(transcription)
+#[cfg(target_os = "macos")]
+fn deployment(manager: ScriptModelManager, vad: bool) -> Result<ModelBundle> {
+    Ok(manager.ensure_with_deployment(ParakeetDeployment::v3(), vad)?)
 }
-
-pub fn ensure_diarization_models(speakrs_cache_dir: &Path) -> Result<DiarizationModelBundle> {
-    let diarization_started = Instant::now();
-    let diarization_models_dir =
-        SpeakerModelManager::with_cache_dir(speakrs_cache_dir.to_path_buf())?
-            .ensure(DIARIZATION_EXECUTION_MODE)?;
-    debug!(
-        "Ensured diarization models in {:.2}s",
-        diarization_started.elapsed().as_secs_f64()
-    );
-    Ok(DiarizationModelBundle::from_dir(diarization_models_dir))
+#[cfg(all(
+    any(target_os = "linux", target_os = "windows"),
+    target_arch = "x86_64"
+))]
+fn deployment(manager: ScriptModelManager, vad: bool) -> Result<ModelBundle> {
+    Ok(manager.ensure_native(ParakeetDeployment::v3(), vad)?)
 }
-
-pub fn build_transcription_pipeline(
-    bundle: TranscriptionModelBundle,
-) -> Result<LongFormTranscriptionPipeline> {
-    let transcription_started = Instant::now();
-    let transcription = LongFormTranscriptionPipeline::from_bundle(bundle)?;
-    debug!(
-        "Built transcription pipeline in {:.2}s",
-        transcription_started.elapsed().as_secs_f64()
-    );
-    Ok(transcription)
+fn execution_mode() -> Result<ExecutionMode> {
+    #[cfg(target_os = "macos")]
+    {
+        Ok(ExecutionMode::CoreMlFast)
+    }
+    #[cfg(all(
+        any(target_os = "linux", target_os = "windows"),
+        target_arch = "x86_64"
+    ))]
+    {
+        Ok(ExecutionMode::Cuda)
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        all(
+            any(target_os = "linux", target_os = "windows"),
+            target_arch = "x86_64"
+        )
+    )))]
+    {
+        Err(color_eyre::eyre::eyre!(
+            "smrze supports macOS (Core ML) and Linux or Windows x86_64 (CUDA)"
+        ))
+    }
 }
-
-pub fn build_diarization_pipeline(
-    bundle: DiarizationModelBundle,
-) -> Result<OwnedDiarizationPipeline> {
-    let diarization_started = Instant::now();
-    let diarization = OwnedDiarizationPipeline::from_bundle(bundle, DIARIZATION_EXECUTION_MODE)?;
-    debug!(
-        "Built diarization pipeline in {:.2}s",
-        diarization_started.elapsed().as_secs_f64()
-    );
-    Ok(diarization)
+#[cfg(not(any(
+    target_os = "macos",
+    all(
+        any(target_os = "linux", target_os = "windows"),
+        target_arch = "x86_64"
+    )
+)))]
+fn deployment(_: ScriptModelManager, _: bool) -> Result<ModelBundle> {
+    Err(color_eyre::eyre::eyre!(
+        "smrze supports macOS (Core ML) and Linux or Windows x86_64 (CUDA)"
+    ))
+}
+pub fn transcriber(
+    paths: &AppPaths,
+    mode: TranscriptionMode,
+) -> Result<(LongFormTranscriptionPipeline, LongFormConfig)> {
+    let manager = ScriptModelManager::with_cache_dir(paths.scriptrs_model_cache())?;
+    let bundle = deployment(manager, mode == TranscriptionMode::Vad)?;
+    let mut config = LongFormConfig::for_bundle(&bundle);
+    config.mode = match mode {
+        TranscriptionMode::Fast => LongFormMode::Fast,
+        TranscriptionMode::Vad => LongFormMode::Vad,
+    };
+    Ok((LongFormTranscriptionPipeline::from_bundle(bundle)?, config))
+}
+pub fn diarizer(paths: &AppPaths) -> Result<OwnedDiarizationPipeline> {
+    let mode = execution_mode()?;
+    let dir = SpeakerModelManager::with_cache_dir(paths.speakrs_model_cache())?.ensure(mode)?;
+    Ok(OwnedDiarizationPipeline::from_dir(dir, mode)?)
 }

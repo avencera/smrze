@@ -4,7 +4,7 @@ use std::fs;
 
 use crate::paths::AppPaths;
 use crate::speakers::SpeakerTurn;
-use crate::transcript::TranscriptToken;
+use crate::transcript::TranscriptWord;
 use crate::utils::{hash_string, now_millis_u64};
 
 use super::access::load_cache_entry;
@@ -22,10 +22,9 @@ pub(crate) const TRANSCRIPT_CACHE_SPEC: CacheSpec = CacheSpec::new(
 pub struct CachedTranscript {
     pub display_name: String,
     pub source_key: String,
-    pub transcript_hash: String,
     pub transcript: String,
     pub turns: Vec<SpeakerTurn>,
-    pub tokens: Vec<TranscriptToken>,
+    pub words: Vec<TranscriptWord>,
 }
 
 #[derive(Debug, Clone)]
@@ -40,7 +39,7 @@ pub struct TranscriptCacheEntry<'a> {
     pub display_name: &'a str,
     pub transcript: &'a str,
     pub turns: &'a [SpeakerTurn],
-    pub tokens: &'a [TranscriptToken],
+    pub words: &'a [TranscriptWord],
 }
 
 #[derive(Debug, Clone)]
@@ -59,8 +58,7 @@ struct TranscriptManifest {
     transcript_hash: String,
     transcript_file_name: String,
     turns_file_name: String,
-    #[serde(default)]
-    tokens_file_name: String,
+    words_file_name: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -94,16 +92,13 @@ pub(crate) fn load_transcript(
         cache_key,
         &manifest.turns_file_name,
     );
-    if manifest.tokens_file_name.is_empty() {
-        return Ok(None);
-    }
-    let tokens_path = cache_file_path(
+    let words_path = cache_file_path(
         app_paths,
         &TRANSCRIPT_CACHE_SPEC,
         cache_key,
-        &manifest.tokens_file_name,
+        &manifest.words_file_name,
     );
-    if !transcript_path.exists() || !turns_path.exists() || !tokens_path.exists() {
+    if !transcript_path.exists() || !turns_path.exists() || !words_path.exists() {
         return Ok(None);
     }
 
@@ -114,19 +109,18 @@ pub(crate) fn load_transcript(
             .with_context(|| format!("failed to open {}", turns_path.display()))?,
     )
     .with_context(|| format!("failed to parse {}", turns_path.display()))?;
-    let tokens = serde_json::from_reader(
-        fs::File::open(&tokens_path)
-            .with_context(|| format!("failed to open {}", tokens_path.display()))?,
+    let words = serde_json::from_reader(
+        fs::File::open(&words_path)
+            .with_context(|| format!("failed to open {}", words_path.display()))?,
     )
-    .with_context(|| format!("failed to parse {}", tokens_path.display()))?;
+    .with_context(|| format!("failed to parse {}", words_path.display()))?;
 
     Ok(Some(CachedTranscript {
         display_name: manifest.display_name,
         source_key: manifest.source_key,
-        transcript_hash: manifest.transcript_hash,
         transcript,
         turns,
-        tokens,
+        words,
     }))
 }
 
@@ -187,10 +181,10 @@ pub fn store_transcript(app_paths: &AppPaths, entry: TranscriptCacheEntry<'_>) -
     let entry_dir = ensure_cache_entry_dir(app_paths, &TRANSCRIPT_CACHE_SPEC, entry.cache_key)?;
     let transcript_path = entry_dir.join("transcript.txt");
     let turns_path = entry_dir.join("turns.json");
-    let tokens_path = entry_dir.join("tokens.json");
+    let words_path = entry_dir.join("words.json");
     write_text_file(&transcript_path, entry.transcript)?;
     write_json_file(&turns_path, &entry.turns)?;
-    write_json_file(&tokens_path, &entry.tokens)?;
+    write_json_file(&words_path, &entry.words)?;
     write_manifest(
         &entry_dir.join(MANIFEST_FILE_NAME),
         &TranscriptManifest {
@@ -200,7 +194,7 @@ pub fn store_transcript(app_paths: &AppPaths, entry: TranscriptCacheEntry<'_>) -
             transcript_hash: hash_string(entry.transcript),
             transcript_file_name: "transcript.txt".to_owned(),
             turns_file_name: "turns.json".to_owned(),
-            tokens_file_name: "tokens.json".to_owned(),
+            words_file_name: "words.json".to_owned(),
         },
     )?;
     Ok(())
@@ -227,11 +221,11 @@ pub fn store_plain_transcript(
 }
 
 pub fn transcript_cache_key(source_key: &str, transcription_mode: &str) -> String {
-    format!("{source_key}\n{transcription_mode}")
+    format!("v2\n{source_key}\n{transcription_mode}")
 }
 
 pub fn plain_transcript_cache_key(source_key: &str, transcription_mode: &str) -> String {
-    format!("{source_key}\n{transcription_mode}\nplain")
+    format!("v2\n{source_key}\n{transcription_mode}\nplain")
 }
 
 #[cfg(test)]
@@ -243,7 +237,7 @@ mod tests {
     use crate::cache::{MANIFEST_FILE_NAME, cache_entry_dir};
     use crate::paths::AppPaths;
     use crate::speakers::SpeakerTurn;
-    use crate::transcript::TranscriptToken;
+    use crate::transcript::TranscriptWord;
     use color_eyre::Result;
     use serde_json::Value;
     use std::fs;
@@ -263,10 +257,10 @@ mod tests {
             speaker: "Speaker 1".to_owned(),
             text: "Hello".to_owned(),
         }];
-        let tokens = vec![TranscriptToken {
-            text: " hello".to_owned(),
-            start: 1.0,
-            end: 1.2,
+        let words = vec![TranscriptWord {
+            word: "hello".to_owned(),
+            start_ms: 1000,
+            end_ms: 1200,
         }];
         store_transcript(
             &app_paths,
@@ -276,7 +270,7 @@ mod tests {
                 display_name: "meeting",
                 transcript: "[00:00:01.000-00:00:02.000] Speaker 1: Hello",
                 turns: &turns,
-                tokens: &tokens,
+                words: &words,
             },
         )?;
 
@@ -285,7 +279,7 @@ mod tests {
         assert_eq!(cached_transcript.display_name, "meeting");
         assert_eq!(cached_transcript.source_key, "source-key");
         assert_eq!(cached_transcript.turns, turns);
-        assert_eq!(cached_transcript.tokens, tokens);
+        assert_eq!(cached_transcript.words, words);
 
         let manifest_path = cache_entry_dir(
             &app_paths,
@@ -298,7 +292,7 @@ mod tests {
         assert_eq!(manifest["display_name"], "meeting");
         assert_eq!(manifest["transcript_file_name"], "transcript.txt");
         assert_eq!(manifest["turns_file_name"], "turns.json");
-        assert_eq!(manifest["tokens_file_name"], "tokens.json");
+        assert_eq!(manifest["words_file_name"], "words.json");
         assert!(manifest["transcript_hash"].as_str().is_some());
 
         let _ = fs::remove_dir_all(&app_paths.cache_dir);

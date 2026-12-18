@@ -1,6 +1,5 @@
 use color_eyre::Result;
-use std::sync::Arc;
-use tracing::{debug, warn};
+use tracing::debug;
 
 use super::audio::{AudioMaterializer, load_normalized_audio};
 use crate::cache::{
@@ -10,11 +9,10 @@ use crate::cache::{
 };
 use crate::cli::TranscriptionMode;
 use crate::input::ResolvedMediaInput;
+use crate::models::{diarizer, transcriber};
 use crate::paths::AppPaths;
-use crate::speakers::{SpeakerTurn, build_turns};
-use crate::transcript::{TranscriptToken, render_plain_transcript, render_transcript};
-use crate::utils::hash_string;
-use crate::workers::{DiarizationWorker, TranscriptionWorker};
+use crate::transcript::{from_dialog, render_transcript};
+use dialogrs::DialogPipeline;
 
 pub(crate) struct TranscriptionPipeline<'a> {
     app_paths: &'a AppPaths,
@@ -64,8 +62,12 @@ impl<'a> TranscriptionPipeline<'a> {
         let cached_audio =
             AudioMaterializer::new(self.app_paths, self.force).materialize(resolved_input)?;
         let normalized_audio = load_normalized_audio(&cached_audio.audio_path)?;
-        let (transcript, turns, tokens) =
-            build_transcript_from_audio(self.app_paths, normalized_audio, self.transcription_mode)?;
+        let (asr, config) = transcriber(self.app_paths, self.transcription_mode)?;
+        let mut pipeline =
+            DialogPipeline::new(asr, diarizer(self.app_paths)?).with_transcription_config(config);
+        let dialog = pipeline.run(&normalized_audio)?;
+        let (turns, words) = from_dialog(dialog.turns);
+        let transcript = render_transcript(&turns);
         store_transcript(
             self.app_paths,
             TranscriptCacheEntry {
@@ -74,17 +76,16 @@ impl<'a> TranscriptionPipeline<'a> {
                 display_name: &cached_audio.display_name,
                 transcript: &transcript,
                 turns: &turns,
-                tokens: &tokens,
+                words: &words,
             },
         )?;
 
         Ok(CachedTranscript {
             display_name: cached_audio.display_name,
             source_key: resolved_input.source_key.clone(),
-            transcript_hash: hash_string(&transcript),
             transcript,
             turns,
-            tokens,
+            words,
         })
     }
 
@@ -117,7 +118,12 @@ impl<'a> TranscriptionPipeline<'a> {
         if !self.force
             && let Some(cached_transcript) = self.load_structured_transcript(resolved_input)?
         {
-            let transcript = render_plain_transcript(&cached_transcript.tokens);
+            let transcript = cached_transcript
+                .turns
+                .iter()
+                .map(|turn| turn.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
             store_plain_transcript(
                 self.app_paths,
                 PlainTranscriptCacheEntry {
@@ -133,11 +139,8 @@ impl<'a> TranscriptionPipeline<'a> {
         let cached_audio =
             AudioMaterializer::new(self.app_paths, self.force).materialize(resolved_input)?;
         let normalized_audio = load_normalized_audio(&cached_audio.audio_path)?;
-        let transcript = build_plain_transcript_from_audio(
-            self.app_paths,
-            normalized_audio,
-            self.transcription_mode,
-        )?;
+        let (pipeline, config) = transcriber(self.app_paths, self.transcription_mode)?;
+        let transcript = pipeline.run_with_config(&normalized_audio, &config)?.text;
         store_plain_transcript(
             self.app_paths,
             PlainTranscriptCacheEntry {
@@ -163,77 +166,66 @@ impl<'a> TranscriptionPipeline<'a> {
     }
 }
 
-fn build_transcript_from_audio(
-    app_paths: &AppPaths,
-    normalized_audio: Arc<[f32]>,
-    transcription_mode: TranscriptionMode,
-) -> Result<(String, Vec<SpeakerTurn>, Vec<TranscriptToken>)> {
-    let diarization_worker = DiarizationWorker::spawn(app_paths.speakrs_model_cache());
-    let transcription_worker =
-        TranscriptionWorker::spawn(app_paths.scriptrs_model_cache(), transcription_mode);
-    execute_transcription_pipeline(normalized_audio, diarization_worker, transcription_worker)
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::MediaInputKind;
+    use dialogrs::{Turn, Word};
+    use std::fs;
 
-fn build_plain_transcript_from_audio(
-    app_paths: &AppPaths,
-    normalized_audio: Arc<[f32]>,
-    transcription_mode: TranscriptionMode,
-) -> Result<String> {
-    let transcription_worker =
-        TranscriptionWorker::spawn(app_paths.scriptrs_model_cache(), transcription_mode);
-    let transcription_worker = transcription_worker.start(normalized_audio)?;
-    let transcription = transcription_worker.wait()?;
-    debug!(
-        "transcription produced {} timed tokens",
-        transcription.tokens.len()
-    );
-    Ok(transcription.text)
-}
-
-fn execute_transcription_pipeline(
-    normalized_audio: Arc<[f32]>,
-    diarization_worker: DiarizationWorker,
-    transcription_worker: TranscriptionWorker,
-) -> Result<(String, Vec<SpeakerTurn>, Vec<TranscriptToken>)> {
-    let diarization_worker = diarization_worker.start(Arc::clone(&normalized_audio))?;
-    let transcription_worker = match transcription_worker.start(normalized_audio) {
-        Ok(worker) => worker,
-        Err(error) => {
-            if let Err(wait_error) = diarization_worker.wait() {
-                warn!(
-                    "Failed to clean up diarization worker after transcription start error: {wait_error:#}"
-                );
-            }
-            return Err(error);
-        }
-    };
-
-    let diarization = diarization_worker.wait();
-    let transcription = transcription_worker.wait();
-    let (diarization, transcription) = match (diarization, transcription) {
-        (Ok(diarization), Ok(transcription)) => (diarization, transcription),
-        (Err(error), Ok(_)) => return Err(error),
-        (Ok(_), Err(error)) => return Err(error),
-        (Err(error), Err(transcription_error)) => {
-            warn!("Transcription also failed: {transcription_error:#}");
-            return Err(error);
-        }
-    };
-
-    debug!(
-        "diarization produced {} segments",
-        diarization.segments.len()
-    );
-    debug!(
-        "transcription produced {} timed tokens",
-        transcription.tokens.len()
-    );
-
-    let turns = build_turns(&transcription.tokens, &diarization);
-    let tokens = transcription
-        .tokens
-        .iter()
-        .map(TranscriptToken::from)
-        .collect();
-    Ok((render_transcript(&turns), turns, tokens))
+    #[test]
+    fn cached_dialog_produces_plain_text_without_audio() -> Result<()> {
+        let paths = AppPaths {
+            cache_dir: std::env::temp_dir().join(format!("smrze-dialog-{}", std::process::id())),
+        };
+        let input = ResolvedMediaInput {
+            display_name: "meeting".into(),
+            source_key: "meeting".into(),
+            kind: MediaInputKind::LocalFile {
+                path: paths.cache_dir.join("missing.wav"),
+            },
+        };
+        let turn = |speaker: &str, text: &str, start: f64| Turn {
+            speaker: Some(speaker.into()),
+            start,
+            end: start + 0.25,
+            words: vec![Word {
+                text: text.into(),
+                start,
+                end: start + 0.25,
+                confidence: 0.9,
+            }],
+        };
+        let (turns, words) = from_dialog(vec![
+            turn("B", "Hello!", 0.0),
+            turn("A", "Hi.", 1.0),
+            turn("B", "Ready?", 2.0),
+        ]);
+        assert_eq!(
+            turns.iter().map(|t| t.speaker.as_str()).collect::<Vec<_>>(),
+            ["Speaker 1", "Speaker 2", "Speaker 1"]
+        );
+        assert_eq!(
+            (&*words[2].word, words[2].start_ms, words[2].end_ms),
+            ("Ready?", 2000, 2250)
+        );
+        store_transcript(
+            &paths,
+            TranscriptCacheEntry {
+                cache_key: &transcript_cache_key("meeting", "vad"),
+                source_key: "meeting",
+                display_name: "meeting",
+                transcript: &render_transcript(&turns),
+                turns: &turns,
+                words: &words,
+            },
+        )?;
+        let pipeline = TranscriptionPipeline::new(&paths, false, TranscriptionMode::Vad);
+        assert_eq!(
+            pipeline.transcribe_plain_resolved_input(&input)?.transcript,
+            "Hello! Hi. Ready?"
+        );
+        fs::remove_dir_all(paths.cache_dir)?;
+        Ok(())
+    }
 }

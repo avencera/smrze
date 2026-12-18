@@ -1,110 +1,51 @@
 # smrze
 
-`smrze` is a work-in-progress CLI for creating local-only transcripts and summaries from media or transcript files.
-
-The project is still early. Commands, setup, output shape, and model requirements may change as the tool is developed.
-
-## What it can do
-
-- Generate diarized transcripts from local media files
-- Download remote media URLs with `yt-dlp` and process them locally
-- Convert and decode media with `ffmpeg`
-- Run transcription and speaker diarization locally
-- Print results to stdout or write files into an output directory
-- Produce transcript output as plain text, diarized text, speaker turn JSON, word timing JSON, or timestamped word text
-- Summarize existing transcript files, media files, or remote media URLs
-- Use Apple Foundation Models for summaries by default
-- Fall back to Gemma 4 E2B when Apple Foundation Models refuse a transcript
-- Select Gemma 4 E2B or Gemma 4 E4B explicitly for summaries
-- Cache downloaded audio, transcripts, summaries, models, and MLX runtime assets under the app cache directory
-
-## Examples
-
-Generate a transcript from a local media file:
-
-```sh
-smrze transcript ./meeting.mp4
-```
-
-Generate a transcript from a URL and write `transcript.txt` into an output directory:
-
-```sh
-smrze transcript "https://example.com/video" --output ./out
-```
-
-Generate a plain transcript without timestamps or speaker diarization:
-
-```sh
-smrze transcript ./meeting.wav --no-timestamps
-```
-
-Write word-level timing output as JSON:
-
-```sh
-smrze transcript ./meeting.wav --mode word --format json
-```
-
-Summarize an existing transcript:
-
-```sh
-smrze summarize ./transcript.txt
-```
-
-Summarize a URL with an explicit Gemma backend:
-
-```sh
-smrze summarize "https://example.com/video" --summary-backend gemma4-e2b
-```
-
-Use short aliases:
-
-```sh
-smrze t ./meeting.mp4
-smrze s ./transcript.txt
-```
-
-## Output
-
-Without `--output`, commands print their result to stdout.
-
-With `--output DIR`, `smrze transcript` writes one of:
-
-- `transcript.txt`
-- `turns.json`
-- `words.json`
-- `words.txt`
-
-With `--output DIR`, `smrze summarize` writes:
-
-- `summary.md`
-
-Use `--open` with `--output` to open the written file after creation.
+Transcribe audio and video on your computer. [dialogrs](https://crates.io/crates/dialogrs) identifies speakers and gives each turn a time range. The first run downloads the models. Speech processing stays on your computer.
 
 ## Requirements
 
-- Rust toolchain
-- `ffmpeg` for media conversion and audio fallback decoding
-- `yt-dlp` for remote URL inputs
-- macOS with Xcode for Apple Foundation Models and MLX-backed summaries
-- SwiftPM network access on the first macOS build so it can fetch `mlx-swift`
-- Metal Toolchain for MLX Gemma support
+- macOS on Apple Silicon uses Core ML.
+- Linux and Windows on x86_64 use NVIDIA CUDA. Install a compatible NVIDIA driver, cuBLAS and cuDNN.
+- Install `ffmpeg` for media conversion. For URLs, also install `yt-dlp`. Make sure the commands are on your PATH.
 
-Install the Metal Toolchain before using MLX-backed Gemma summaries:
+## Install
 
-```sh
-xcodebuild -downloadComponent MetalToolchain
-```
-
-## Building
+Use Cargo with stable Rust, or install the command with npm.
 
 ```sh
-cargo build
+cargo install smrze
 ```
-
-## Development
 
 ```sh
-just fmt
-just clippy
-just test
+npm install -g smrze
 ```
+
+You can also run `npx smrze ./meeting.mp4` or download the archive for your system from [GitHub Releases](https://github.com/avencera/smrze/releases). Extract the executable to a directory on your PATH.
+
+## Use
+
+```sh
+smrze ./meeting.mp4
+smrze "https://example.org/interview.mp4" --output ./out
+smrze ./meeting.mp4 --no-timestamps
+smrze ./meeting.mp4 --mode word --format json
+smrze ./meeting.mp4 -m fast --force --quiet
+smrze ./meeting.mp4 -m vad -o ./out --open
+```
+
+By default, smrze prints each speaker turn with its start and end times. Use `-o DIR` or `--output DIR` to save the result and print its path. Add `--open` to open the file.
+
+| Mode | Text file | JSON file |
+| --- | --- | --- |
+| `--mode transcript` or `turns` | `transcript.txt` (default) | `turns.json` |
+| `--mode word` or `words` | `words.txt` | `words.json` (default) |
+
+Use `--format text` or `--format json` to select a format. JSON times are in milliseconds. Use `--no-timestamps` alone without `--mode` or `--format` for plain text. This skips speaker identification and can reuse a cached transcript.
+
+- `-m vad` (default) uses voice activity detection. Use `-m fast` to skip it. The long option is `--transcription-mode`.
+- `--force` processes the input again and bypasses cached audio and transcripts.
+- `-q` or `--quiet` hides progress messages and warnings.
+
+## License
+
+[Apache 2.0](LICENSE)

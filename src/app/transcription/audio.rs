@@ -1,7 +1,6 @@
 use color_eyre::{Result, eyre::eyre};
 use std::fs;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Instant;
 use tracing::{debug, warn};
 
@@ -153,7 +152,7 @@ fn remove_downloaded_media(path: &Path) -> Result<()> {
     }
 }
 
-pub(super) fn load_normalized_audio(audio_path: &Path) -> Result<Arc<[f32]>> {
+pub(super) fn load_normalized_audio(audio_path: &Path) -> Result<Vec<f32>> {
     let decode_started = Instant::now();
     console::info("Decoding audio");
     let decoded_audio = decode_audio(audio_path)?;
@@ -167,5 +166,5 @@ pub(super) fn load_normalized_audio(audio_path: &Path) -> Result<Arc<[f32]>> {
         decode_started.elapsed().as_secs_f64()
     );
     debug!("normalized {} samples", normalized_audio.len());
-    Ok(Arc::<[f32]>::from(normalized_audio))
+    Ok(normalized_audio)
 }
