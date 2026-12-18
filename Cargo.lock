@@ -1700,6 +1700,7 @@ dependencies = [
  "objc2-core-ml",
  "objc2-foundation",
  "rayon",
+ "rustfft",
  "safetensors",
  "serde",
  "serde_json",

@@ -50,3 +50,7 @@ speakrs = { version = "0.8.1", features = ["online", "coreml"] }
 dialogrs = { version = "0.1.1", features = ["cuda"] }
 scriptrs = { version = "0.5.1", features = ["online", "vad", "cuda"] }
 speakrs = { version = "0.8.1", features = ["online", "cuda"] }
+
+# speakrs requires a backend even when smrze only reports an unsupported platform
+[target.'cfg(not(any(target_os = "macos", all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))))'.dependencies]
+speakrs = { version = "0.8.1", features = ["cpu"] }
