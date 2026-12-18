@@ -23,3 +23,5 @@ smrze ./meeting.mp4 --mode word --format json
 | Windows | x86_64, NVIDIA CUDA        |
 
 npm selects the native binary for your system. No install script is required.
+
+The Linux binary is built on Ubuntu 24.04. Older systems can lack the required glibc symbols. On Windows, install the [Microsoft Visual C++ Redistributable for x64](https://aka.ms/vs/17/release/vc_redist.x64.exe) if Windows reports a missing Visual C++ runtime.
