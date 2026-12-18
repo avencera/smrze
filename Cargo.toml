@@ -10,7 +10,6 @@ authors = ["Praveen Perera"]
 description = "Local-only speech transcription and speaker diarization CLI powered by dialogrs"
 license = "Apache-2.0"
 repository = "https://github.com/avencera/smrze"
-homepage = "https://github.com/avencera/smrze"
 readme = "README.md"
 keywords = ["transcription", "diarization", "speech-to-text", "parakeet", "cli"]
 categories = ["command-line-utilities", "multimedia::audio"]
