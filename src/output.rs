@@ -7,32 +7,13 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub fn stage_named_output(scratch_dir: &Path, file_name: &str, content: &str) -> Result<PathBuf> {
-    stage_text_file(scratch_dir, file_name, content)
-}
-
-pub fn commit_output(staged_path: &Path, final_path: &Path) -> Result<()> {
-    commit_file(staged_path, final_path)
-}
-
-pub fn stage_summary(scratch_dir: &Path, summary: &str) -> Result<PathBuf> {
-    stage_named_output(scratch_dir, "summary.md", summary)
-}
-
-pub fn commit_summary(staged_path: &Path, final_path: &Path) -> Result<()> {
-    commit_output(staged_path, final_path)
-}
-
-fn stage_text_file(scratch_dir: &Path, file_name: &str, content: &str) -> Result<PathBuf> {
-    let staging_dir = scratch_dir.join("final");
-    fs::create_dir_all(&staging_dir)
-        .with_context(|| format!("failed to create {}", staging_dir.display()))?;
-    let staged_path = staging_dir.join(file_name);
+    let staged_path = scratch_dir.join(file_name);
     fs::write(&staged_path, format!("{content}\n"))
         .with_context(|| format!("failed to write {}", staged_path.display()))?;
     Ok(staged_path)
 }
 
-fn commit_file(staged_path: &Path, final_path: &Path) -> Result<()> {
+pub fn commit_output(staged_path: &Path, final_path: &Path) -> Result<()> {
     let final_dir = final_path
         .parent()
         .ok_or_else(|| eyre!("final path has no parent: {}", final_path.display()))?;
@@ -77,7 +58,7 @@ fn opener_command(path: &Path) -> Command {
     command
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 fn opener_command(path: &Path) -> Command {
     let mut command = Command::new("xdg-open");
     command.arg(path);

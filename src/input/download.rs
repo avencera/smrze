@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub(crate) fn ensure_command(command: &str) -> Result<()> {
-    let output = cmd("which", [command])
+    let output = cmd(if cfg!(windows) { "where.exe" } else { "which" }, [command])
         .stdout_null()
         .stderr_null()
         .unchecked()

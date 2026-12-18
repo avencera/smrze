@@ -1,37 +1,55 @@
 [workspace]
-members = ["smrze-build-support", "xtask"]
+members = ["xtask"]
 resolver = "2"
 
 [package]
 name = "smrze"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
-build = "build.rs"
+authors = ["Praveen Perera"]
+description = "Local-only speech transcription and speaker diarization CLI powered by dialogrs"
+license = "Apache-2.0"
+repository = "https://github.com/avencera/smrze"
+readme = "README.md"
+keywords = ["transcription", "diarization", "speech-to-text", "parakeet", "cli"]
+categories = ["command-line-utilities", "multimedia::audio"]
+exclude = ["npm/", "_scratch/", ".github/", "xtask/", "justfile"]
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }{ archive-suffix }"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
 
 [dependencies]
-anstyle = "1.0.1"
-blake3 = "1.8"
-clap = { version = "4.5", features = ["derive"] }
-color-eyre = "0.6"
-colored = "3.0"
-duct = "1.1.1"
-hf-hub = { version = "0.5", default-features = false, features = ["ureq", "native-tls"] }
-hound = "3.5"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-sha2 = "0.11"
-scriptrs = { version = "0.2.0", features = ["long-form-vad"] }
-shellexpand = "3.1"
-speakrs = { version = "0.4.2", features = ["coreml"] }
-symphonia = { version = "0.6", features = ["all"] }
-swift-bridge = "0.1.59"
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "ansi"] }
-url = "2.5"
+anstyle = "1.0.15"
+blake3 = "1.8.9"
+clap = { version = "4.6.10", features = ["derive"] }
+color-eyre = "0.6.5"
+colored = "3.1.1"
+dialogrs = "0.1.1"
+duct = "1.1.2"
+hound = "3.5.1"
+scriptrs = { version = "0.5.1", features = ["online", "vad"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+shellexpand = "3.1.2"
+speakrs = { version = "0.8.1", features = ["online"] }
+symphonia = { version = "0.6.1", features = ["all"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter", "fmt", "ansi"] }
+url = "2.5.9"
 
-[dev-dependencies]
-ndarray = "0.17.2"
+[target.'cfg(target_os = "macos")'.dependencies]
+speakrs = { version = "0.8.1", features = ["online", "coreml"] }
 
-[build-dependencies]
-smrze-build-support = { path = "smrze-build-support" }
-swift-bridge-build = "0.1.59"
+[target.'cfg(all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))'.dependencies]
+dialogrs = { version = "0.1.1", features = ["cuda"] }
+scriptrs = { version = "0.5.1", features = ["online", "vad", "cuda"] }
+speakrs = { version = "0.8.1", features = ["online", "cuda"] }
+
+# speakrs requires a backend even when smrze only reports an unsupported platform
+[target.'cfg(not(any(target_os = "macos", all(any(target_os = "linux", target_os = "windows"), target_arch = "x86_64"))))'.dependencies]
+speakrs = { version = "0.8.1", features = ["cpu"] }

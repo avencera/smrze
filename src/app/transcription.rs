@@ -5,23 +5,23 @@ use color_eyre::Result;
 use tracing::debug;
 
 use crate::cache::{CachedPlainTranscript, CachedTranscript};
-use crate::cli::{TranscriptArgs, TranscriptFormat, TranscriptMode, TranscriptionMode};
+use crate::cli::{Cli, TranscriptFormat, TranscriptMode, TranscriptionMode};
 use crate::input::resolve_media_input;
 use crate::output::{commit_output, open_path, stage_named_output};
 use crate::paths::{AppPaths, RunPaths};
-use crate::transcript::{build_word_timings, render_word_lines, transcript_turns_json};
+use crate::transcript::{render_word_lines, transcript_turns_json};
 
-pub(crate) use pipeline::TranscriptionPipeline;
+use pipeline::TranscriptionPipeline;
 
 pub(super) fn run_transcript(
     app_paths: &AppPaths,
-    force: bool,
-    args: &TranscriptArgs,
+    args: &Cli,
     run_paths: Option<&RunPaths>,
 ) -> Result<()> {
     debug!("Starting transcript command for {}", args.input);
     let resolved_input = resolve_media_input(&args.input)?;
-    let pipeline = TranscriptionPipeline::new(app_paths, force, selected_transcription_mode(args));
+    let pipeline =
+        TranscriptionPipeline::new(app_paths, args.force, selected_transcription_mode(args));
     let output = if args.no_timestamps {
         let transcript = pipeline.transcribe_plain_resolved_input(&resolved_input)?;
         render_plain_transcript_output(&transcript)
@@ -53,7 +53,7 @@ fn write_transcript_output(
     Ok(())
 }
 
-fn selected_transcript_output(args: &TranscriptArgs) -> SelectedTranscriptOutput {
+fn selected_transcript_output(args: &Cli) -> SelectedTranscriptOutput {
     let mode = args.mode.unwrap_or(TranscriptMode::Transcript);
     let format = args.format.unwrap_or(match mode {
         TranscriptMode::Transcript => TranscriptFormat::Text,
@@ -62,7 +62,7 @@ fn selected_transcript_output(args: &TranscriptArgs) -> SelectedTranscriptOutput
     SelectedTranscriptOutput { mode, format }
 }
 
-fn selected_transcription_mode(args: &TranscriptArgs) -> TranscriptionMode {
+fn selected_transcription_mode(args: &Cli) -> TranscriptionMode {
     args.transcription_mode.unwrap_or(TranscriptionMode::Vad)
 }
 
@@ -88,15 +88,12 @@ fn render_transcript_output(
         }),
         (TranscriptMode::Word, TranscriptFormat::Json) => Ok(RenderedTranscriptOutput {
             file_name: "words.json",
-            content: serde_json::to_string_pretty(&build_word_timings(&transcript.tokens))?,
+            content: serde_json::to_string_pretty(&transcript.words)?,
         }),
-        (TranscriptMode::Word, TranscriptFormat::Text) => {
-            let words = build_word_timings(&transcript.tokens);
-            Ok(RenderedTranscriptOutput {
-                file_name: "words.txt",
-                content: render_word_lines(&words),
-            })
-        }
+        (TranscriptMode::Word, TranscriptFormat::Text) => Ok(RenderedTranscriptOutput {
+            file_name: "words.txt",
+            content: render_word_lines(&transcript.words),
+        }),
     }
 }
 
@@ -119,16 +116,15 @@ mod tests {
         selected_transcription_mode,
     };
     use crate::cache::{CachedPlainTranscript, CachedTranscript};
-    use crate::cli::{Command, TranscriptFormat, TranscriptMode, TranscriptionMode};
+    use crate::cli::{TranscriptFormat, TranscriptMode, TranscriptionMode};
     use crate::speakers::SpeakerTurn;
-    use crate::transcript::TranscriptToken;
+    use crate::transcript::TranscriptWord;
     use clap::Parser;
 
     fn sample_transcript() -> CachedTranscript {
         CachedTranscript {
             display_name: "track".to_owned(),
             source_key: "source-key".to_owned(),
-            transcript_hash: "hash".to_owned(),
             transcript: "[00:00:01.000-00:00:02.000] Speaker 1: Hello".to_owned(),
             turns: vec![SpeakerTurn {
                 start: 1.0,
@@ -136,10 +132,10 @@ mod tests {
                 speaker: "Speaker 1".to_owned(),
                 text: "Hello".to_owned(),
             }],
-            tokens: vec![TranscriptToken {
-                text: " hello".to_owned(),
-                start: 1.0,
-                end: 1.3,
+            words: vec![TranscriptWord {
+                word: "hello".to_owned(),
+                start_ms: 1000,
+                end_ms: 1300,
             }],
         }
     }
@@ -152,10 +148,7 @@ mod tests {
 
     #[test]
     fn transcript_defaults_to_text_mode() {
-        let cli = crate::Cli::parse_from(["smrze", "transcript", "input.wav"]);
-        let Command::Transcript(args) = cli.command else {
-            panic!("expected transcript command");
-        };
+        let args = crate::Cli::parse_from(["smrze", "input.wav"]);
         assert_eq!(selected_transcription_mode(&args), TranscriptionMode::Vad);
         let selected = selected_transcript_output(&args);
         assert_eq!(selected.mode, TranscriptMode::Transcript);
@@ -164,10 +157,7 @@ mod tests {
 
     #[test]
     fn word_mode_defaults_to_json() {
-        let cli = crate::Cli::parse_from(["smrze", "transcript", "input.wav", "--mode", "word"]);
-        let Command::Transcript(args) = cli.command else {
-            panic!("expected transcript command");
-        };
+        let args = crate::Cli::parse_from(["smrze", "input.wav", "--mode", "word"]);
         assert_eq!(selected_transcription_mode(&args), TranscriptionMode::Vad);
         let selected = selected_transcript_output(&args);
         assert_eq!(selected.mode, TranscriptMode::Word);
@@ -176,10 +166,7 @@ mod tests {
 
     #[test]
     fn explicit_transcription_mode_wins() {
-        let cli = crate::Cli::parse_from(["smrze", "transcript", "input.wav", "-m", "fast"]);
-        let Command::Transcript(args) = cli.command else {
-            panic!("expected transcript command");
-        };
+        let args = crate::Cli::parse_from(["smrze", "input.wav", "-m", "fast"]);
         assert_eq!(selected_transcription_mode(&args), TranscriptionMode::Fast);
     }
 

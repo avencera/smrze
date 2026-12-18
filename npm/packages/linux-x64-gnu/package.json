@@ -1,0 +1,29 @@
+{
+  "name": "@smrze/linux-x64-gnu",
+  "version": "0.2.0",
+  "description": "Native smrze binary for linux-x64-gnu",
+  "license": "Apache-2.0",
+  "author": "Praveen Perera",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avencera/smrze.git",
+    "directory": "npm/packages/linux-x64-gnu"
+  },
+  "os": [
+    "linux"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "libc": [
+    "glibc"
+  ],
+  "files": [
+    "smrze",
+    "LICENSE"
+  ],
+  "preferUnplugged": true,
+  "publishConfig": {
+    "access": "public"
+  }
+}

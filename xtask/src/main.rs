@@ -5,13 +5,6 @@ use color_eyre::{
     Result,
     eyre::{Context, bail, eyre},
 };
-use smrze_build_support::{
-    blake3_file, build_mlx_metallib, current_runtime_arch_dir, current_xcode_arch,
-    ensure_metal_toolchain, ensure_mlx_swift_checkout, mlx_repo_revision,
-};
-
-const HF_RUNTIME_REPO: &str = "avencera/smrze-runtime-assets";
-
 #[derive(Parser)]
 #[command(name = "xtask")]
 struct Cli {
@@ -27,8 +20,6 @@ enum Commands {
         #[arg(value_enum)]
         place: Place,
     },
-    /// Build and upload the MLX metallib runtime asset
-    PublishMlxMetallib,
 }
 
 #[derive(Clone, ValueEnum)]
@@ -43,7 +34,6 @@ fn main() -> Result<()> {
 
     match cli.command {
         Commands::Release { place } => release(place),
-        Commands::PublishMlxMetallib => publish_mlx_metallib(),
     }
 }
 
@@ -83,47 +73,6 @@ fn release_local() -> Result<()> {
     })?;
 
     println!("Installed smrze to {}", dest.display());
-    Ok(())
-}
-
-fn publish_mlx_metallib() -> Result<()> {
-    let workspace_root = workspace_root()?;
-    let mlx_repo_dir = workspace_root
-        .parent()
-        .ok_or_else(|| eyre!("workspace root should have a parent"))?
-        .join("mlx-swift");
-    ensure_mlx_swift_checkout(&mlx_repo_dir)?;
-    ensure_metal_toolchain()?;
-
-    let derived_data_dir = workspace_root.join("target/mlx-runtime-assets");
-    let metallib_path = build_mlx_metallib(
-        &mlx_repo_dir,
-        &derived_data_dir,
-        current_xcode_arch()?,
-        "Release",
-    )?;
-    let asset_version = mlx_repo_revision(&mlx_repo_dir)?;
-    let arch_dir = current_runtime_arch_dir()?;
-    let remote_path = format!("mlx/{asset_version}/{arch_dir}/mlx.metallib");
-    let blake3 = blake3_file(&metallib_path)?;
-
-    let status = Command::new("hf")
-        .args([
-            "upload",
-            HF_RUNTIME_REPO,
-            metallib_path
-                .to_str()
-                .ok_or_else(|| eyre!("metallib path was not valid utf-8"))?,
-            &remote_path,
-        ])
-        .status()
-        .with_context(|| "failed to run hf upload for the MLX metallib asset")?;
-    if !status.success() {
-        bail!("hf upload failed for the MLX metallib asset");
-    }
-
-    println!("Uploaded {remote_path}");
-    println!("BLAKE3 {blake3}");
     Ok(())
 }
 

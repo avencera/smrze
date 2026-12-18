@@ -7,7 +7,7 @@ use tracing::{debug, warn};
 use crate::paths::AppPaths;
 
 use super::support::{CacheSpec, cache_root_dir, load_manifest_from_dir};
-use super::{AUDIO_CACHE_SPEC, SUMMARY_CACHE_SPEC, TRANSCRIPT_CACHE_SPEC};
+use super::{AUDIO_CACHE_SPEC, TRANSCRIPT_CACHE_SPEC};
 
 pub fn spawn_cache_sweeper(app_paths: AppPaths) {
     let _ = thread::Builder::new()
@@ -20,11 +20,7 @@ pub fn spawn_cache_sweeper(app_paths: AppPaths) {
 }
 
 pub(crate) fn sweep_expired_entries(app_paths: &AppPaths) -> Result<()> {
-    for spec in [
-        &AUDIO_CACHE_SPEC,
-        &TRANSCRIPT_CACHE_SPEC,
-        &SUMMARY_CACHE_SPEC,
-    ] {
+    for spec in [&AUDIO_CACHE_SPEC, &TRANSCRIPT_CACHE_SPEC] {
         sweep_cache_spec(app_paths, spec)?;
     }
     Ok(())
