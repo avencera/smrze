@@ -1,0 +1,31 @@
+{
+  "name": "smrze",
+  "version": "0.2.0",
+  "description": "Transcribe audio and video with speaker labels",
+  "license": "Apache-2.0",
+  "author": "Praveen Perera",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avencera/smrze.git",
+    "directory": "npm/packages/smrze"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "smrze": "bin/smrze"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ],
+  "optionalDependencies": {
+    "@smrze/darwin-arm64": "0.2.0",
+    "@smrze/linux-x64-gnu": "0.2.0",
+    "@smrze/win32-x64-msvc": "0.2.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
