@@ -11,7 +11,7 @@ For repeated use, install the command globally.
 ```sh
 npm install -g smrze
 smrze ./meeting.mp4
-smrze ./meeting.mp4 --output meeting.txt
+smrze ./meeting.mp4 --output ./out
 smrze ./meeting.mp4 --no-timestamps
 smrze ./meeting.mp4 --mode word --format json
 ```
