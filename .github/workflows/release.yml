@@ -219,6 +219,10 @@ jobs:
             404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "crates.io returned HTTP $status" >&2; exit 1 ;;
           esac
+      - if: steps.registry.outputs.publish == 'true'
+        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1.17.0
+        with:
+          toolchain: stable
       - id: auth
         if: steps.registry.outputs.publish == 'true'
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6

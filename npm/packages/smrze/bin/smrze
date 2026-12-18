@@ -50,14 +50,25 @@ if (!windows) {
   } catch {
     try {
       fs.chmodSync(bin, 0o755);
+      fs.accessSync(bin, fs.constants.X_OK);
     } catch {
       fail("cannot make " + bin + " executable.");
     }
   }
 }
 const args = process.argv.slice(2);
-if (!windows && typeof process.execve === "function")
-  process.execve(bin, [bin, ...args], process.env);
+// an initialized Node pipe can leave nonblocking stdio on the native process
+if (
+  !windows &&
+  typeof process.execve === "function" &&
+  !process.getActiveResourcesInfo().includes("PipeWrap")
+) {
+  try {
+    process.execve(bin, [bin, ...args], process.env);
+  } catch (error) {
+    fail(error.message);
+  }
+}
 
 const child = spawn(bin, args, { stdio: "inherit" });
 const handlers = new Map();
