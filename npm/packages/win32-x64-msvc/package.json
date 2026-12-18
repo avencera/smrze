@@ -1,0 +1,26 @@
+{
+  "name": "@smrze/win32-x64-msvc",
+  "version": "0.2.0",
+  "description": "Native smrze binary for win32-x64-msvc",
+  "license": "Apache-2.0",
+  "author": "Praveen Perera",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avencera/smrze.git",
+    "directory": "npm/packages/win32-x64-msvc"
+  },
+  "os": [
+    "win32"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "files": [
+    "smrze.exe",
+    "LICENSE"
+  ],
+  "preferUnplugged": true,
+  "publishConfig": {
+    "access": "public"
+  }
+}

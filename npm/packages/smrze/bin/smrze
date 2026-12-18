@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+"use strict";
+
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+
+function fail(message) {
+  console.error("smrze: " + message);
+  process.exit(1);
+}
+
+const windows = process.platform === "win32";
+const host = process.platform + "-" + process.arch;
+const name = {
+  "darwin-arm64": "@smrze/darwin-arm64",
+  "linux-x64": "@smrze/linux-x64-gnu",
+  "win32-x64": "@smrze/win32-x64-msvc",
+}[host];
+if (!name)
+  fail(
+    "unsupported platform " +
+      host +
+      ". Use macOS arm64, Linux x64 or Windows x64.",
+  );
+if (
+  host === "linux-x64" &&
+  !process.report.getReport().header.glibcVersionRuntime
+)
+  fail(
+    "Linux requires glibc. Alpine Linux and other musl systems are unsupported.",
+  );
+
+let manifest;
+try {
+  manifest = require.resolve(name + "/package.json");
+} catch {
+  fail(
+    "missing optional package " +
+      name +
+      ". Reinstall smrze with --include=optional.",
+  );
+}
+const bin = path.join(path.dirname(manifest), windows ? "smrze.exe" : "smrze");
+if (!fs.existsSync(bin))
+  fail("missing binary in " + name + ". Reinstall smrze.");
+if (!windows) {
+  try {
+    fs.accessSync(bin, fs.constants.X_OK);
+  } catch {
+    try {
+      fs.chmodSync(bin, 0o755);
+    } catch {
+      fail("cannot make " + bin + " executable.");
+    }
+  }
+}
+const args = process.argv.slice(2);
+if (!windows && typeof process.execve === "function")
+  process.execve(bin, [bin, ...args], process.env);
+
+const child = spawn(bin, args, { stdio: "inherit" });
+const handlers = new Map();
+if (!windows) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"]) {
+    const forward = () => child.kill(signal);
+    handlers.set(signal, forward);
+    process.on(signal, forward);
+  }
+}
+child.on("error", (error) => fail(error.message));
+child.on("exit", (code, signal) => {
+  for (const [s, handler] of handlers) process.off(s, handler);
+  if (signal && !windows) process.kill(process.pid, signal);
+  else process.exitCode = code ?? 1;
+});
