@@ -7,10 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub fn stage_named_output(scratch_dir: &Path, file_name: &str, content: &str) -> Result<PathBuf> {
-    let staging_dir = scratch_dir.join("final");
-    fs::create_dir_all(&staging_dir)
-        .with_context(|| format!("failed to create {}", staging_dir.display()))?;
-    let staged_path = staging_dir.join(file_name);
+    let staged_path = scratch_dir.join(file_name);
     fs::write(&staged_path, format!("{content}\n"))
         .with_context(|| format!("failed to write {}", staged_path.display()))?;
     Ok(staged_path)

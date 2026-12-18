@@ -34,15 +34,20 @@ impl AppPaths {
     pub fn speakrs_model_cache(&self) -> PathBuf {
         self.cache_dir.join("models").join("speakrs")
     }
-
-    pub fn create_run(&self, output_dir: &Path, run_id: &str) -> Result<RunPaths> {
-        let scratch_dir = self.cache_dir.join("runs").join(run_id);
-        fs::create_dir_all(&scratch_dir)
-            .with_context(|| format!("failed to create {}", scratch_dir.display()))?;
-
+}
+impl RunPaths {
+    pub fn create(output_dir: &Path) -> Result<Self> {
         let final_dir = expand_path(output_dir)?;
         fs::create_dir_all(&final_dir)
             .with_context(|| format!("failed to create {}", final_dir.display()))?;
+        // keep the rename on the output filesystem even when the cache is on another drive
+        let scratch_dir = final_dir.join(format!(
+            ".smrze-{}-{}",
+            std::process::id(),
+            crate::utils::now_millis()?
+        ));
+        fs::create_dir(&scratch_dir)
+            .with_context(|| format!("failed to create {}", scratch_dir.display()))?;
         Ok(RunPaths {
             scratch_dir,
             final_dir,
@@ -64,31 +69,24 @@ fn base_dir() -> Result<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppPaths, RunPaths};
+    use super::RunPaths;
+    use crate::output::{commit_output, stage_named_output};
     use color_eyre::Result;
     use std::fs;
-    use std::path::Path;
-
-    fn test_paths(root: &Path) -> AppPaths {
-        AppPaths {
-            cache_dir: root.join("cache"),
-        }
-    }
-
-    fn run_paths(app_paths: &AppPaths, output_dir: &Path) -> Result<RunPaths> {
-        app_paths.create_run(output_dir, "run-1")
-    }
-
     #[test]
     fn create_run_uses_explicit_output_dir() -> Result<()> {
         let root = std::env::temp_dir().join("smrze-test-explicit-output");
         let _ = fs::remove_dir_all(&root);
-        let app_paths = test_paths(&root);
 
         let output_dir = root.join("custom-output");
-        let run_paths = run_paths(&app_paths, &output_dir)?;
+        let run_paths = RunPaths::create(&output_dir)?;
 
         assert_eq!(run_paths.final_dir, output_dir);
+        assert_eq!(run_paths.scratch_dir.parent(), Some(output_dir.as_path()));
+        let staged = stage_named_output(&run_paths.scratch_dir, "words.txt", "Hello!")?;
+        let dest = output_dir.join("words.txt");
+        commit_output(&staged, &dest)?;
+        assert_eq!(fs::read_to_string(dest)?, "Hello!\n");
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }
