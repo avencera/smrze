@@ -40,6 +40,8 @@ By default, smrze prints each speaker turn with its start and end times. Use `-o
 | `--mode transcript` or `turns` | `transcript.txt` (default) | `turns.json` |
 | `--mode word` or `words` | `words.txt` | `words.json` (default) |
 
+In version 0.2, word output keeps punctuation. For example, `Ready?` includes the question mark. Word times can overlap.
+
 Use `--format text` or `--format json` to select a format. JSON times are in milliseconds. Use `--no-timestamps` alone without `--mode` or `--format` for plain text. This skips speaker identification and can reuse a cached transcript.
 
 - `-m vad` (default) uses voice activity detection. Use `-m fast` to skip it. The long option is `--transcription-mode`.
